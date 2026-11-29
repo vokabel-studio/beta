@@ -87,13 +87,29 @@ async function zugang() {
   return (await db.getMeta('onedrive')).access;
 }
 
+// Blockiert die Sicherheitsregel (CSP) einen Server, auf den Microsoft umleitet, sieht das für fetch wie „kein Internet“ aus.
+// Damit die Meldung stimmt, merken wir uns den zuletzt blockierten Server.
+let blockiert = null;
+document.addEventListener?.('securitypolicyviolation', (e) => {
+  if (!String(e.effectiveDirective || e.violatedDirective).startsWith('connect-src')) return;
+  let host = e.blockedURI; try { host = new URL(e.blockedURI).host; } catch { /* bleibt roh */ }
+  blockiert = { host, zeit: Date.now() };
+});
+async function verbindungsFehler() {
+  await new Promise((r) => setTimeout(r, 100));   // das Ereignis kommt oft erst nach dem Fehler
+  if (blockiert && Date.now() - blockiert.zeit < 5000) {
+    return new CloudFehler(`Die App hat die Verbindung zu „${blockiert.host}“ aus Sicherheitsgründen blockiert. Bitte ein Update abwarten oder dem Entwickler melden.`, { blockiert: blockiert.host });
+  }
+  return new CloudFehler('Keine Verbindung zu OneDrive. Ist das Internet an?');
+}
+
 async function api(pfad, opts = {}, nochmal = true) {
   let res;
   try {
     res = await fetch(GRAPH + pfad, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${await zugang()}` } });
   } catch (e) {
     if (e instanceof CloudFehler) throw e;
-    throw new CloudFehler('Keine Verbindung zu OneDrive. Ist das Internet an?');
+    throw await verbindungsFehler();
   }
   if (res.status === 401 && nochmal) {
     const t = await db.getMeta('onedrive');
