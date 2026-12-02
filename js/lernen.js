@@ -13,10 +13,46 @@ export function plusTage(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setD
 export function tageBis(iso) { return Math.round((new Date(iso + 'T12:00:00') - new Date(heute() + 'T12:00:00')) / 86400000); }
 export function datumLang(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' }); }
 
-// ---------- Leitner ----------
-export const INTERVALLE = [0, 1, 2, 4, 8, 16];   // Tage je Kasten 0–5
-export const KASTEN_NAMEN = ['neu', 'Kasten 1', 'Kasten 2', 'Kasten 3', 'Kasten 4', 'Kasten 5'];
+// ---------- Wiederholungsplan (Lernkartei mit Langzeit-Kästen) ----------
+// Kasten 1–5 wie gewohnt (1, 2, 4, 8, 16 Tage). Danach Langzeit-Kästen 6–8 (35, 75, 150 Tage):
+// Der Abstand wächst mit dem Behalten-Zeitraum (Cepeda u. a. 2008), so bleibt z. B. der Latein-Grundwortschatz über Jahre sitzen,
+// ohne dass er alle 16 Tage wiederkommt.
+export const INTERVALLE = [0, 1, 2, 4, 8, 16, 35, 75, 150];
+export const MAX_KASTEN = INTERVALLE.length - 1;
+export const SICHER_AB = 4;          // ab Kasten 4 gilt eine Vokabel als „sicher“
+export const LANGZEIT_AB = 6;
+export const KASTEN_NAMEN = ['neu', 'Kasten 1', 'Kasten 2', 'Kasten 3', 'Kasten 4', 'Kasten 5', 'Langzeit 1', 'Langzeit 2', 'Langzeit 3'];
 const lsKey = (p, v, r) => `${p}|${v}|${r}`;
+
+/** Wie schwer ist die Vokabel für dieses Kind? 0 = leicht … 1 = sehr schwer (aus richtig/falsch, mit Vorsicht bei wenigen Antworten) */
+export function schwere(ls) {
+  const r = ls?.richtig || 0, f = ls?.falsch || 0;
+  return Math.min(1, (f / (r + f + 2)) * 1.5);
+}
+
+/** Abstand in Tagen für einen Kasten – schwere Wörter kommen früher wieder (bis zur Hälfte des Abstands) */
+export function abstand(box, ls) {
+  const basis = INTERVALLE[Math.min(Math.max(box, 0), MAX_KASTEN)];
+  if (!basis) return 0;
+  return Math.max(1, Math.round(basis * (1 - 0.5 * schwere(ls))));
+}
+
+/** Steht ein Vokabeltest an, in dem diese Vokabel vorkommt? Dann soll sie spätestens am Tag davor noch einmal drankommen. */
+async function terminGrenze(profilId, vokabelId) {
+  const h = heute();
+  const termine = (await db.byIndex('termine', 'profilId', profilId)).filter((t) => t.datum > h);
+  if (!termine.length) return null;
+  const v = await db.get('vokabeln', vokabelId);
+  const t = termine.filter((x) => v && x.unitIds?.includes(v.unitId)).sort((a, b) => a.datum.localeCompare(b.datum))[0];
+  const grenze = t ? plusTage(t.datum, -1) : null;
+  return grenze && grenze > h ? grenze : null;
+}
+
+/** Nächster Termin für eine Wiederholung: Abstand des Kastens, aber nicht nach dem Tag vor dem nächsten Test */
+function naechsterTag(box, ls, grenze) {
+  const d = plusTage(heute(), abstand(box, ls));
+  return grenze && grenze < d ? grenze : d;
+}
 
 export async function lernstandMap(profilId) {
   const alle = await db.byIndex('lernstand', 'profilId', profilId);
@@ -25,30 +61,53 @@ export async function lernstandMap(profilId) {
 export const holeLs = (map, profilId, vokabelId, richtung) => map.get(lsKey(profilId, vokabelId, richtung));
 
 /**
- * ergebnis: 'richtig' | 'fast' | 'falsch'. Gibt { punkte, neueAbzeichen } zurück.
- * „fast“ (kleiner Tippfehler): Bei Deutsch → Fremdsprache zählt in der Vokabelarbeit die Rechtschreibung –
- * die Vokabel steigt dann nicht auf, sondern kommt morgen wieder. Bei Fremdsprache → Deutsch zählt „fast“ wie richtig.
+ * Neuer Lernstand nach einer Antwort (ohne Speichern – damit gut testbar).
+ * ergebnis: 'richtig' | 'fast' | 'falsch'
+ * - richtig: einen Kasten weiter (bis Langzeit 3) – aber nur, wenn sie fällig war. Kam sie gerade zum Nachlernen nach einem Fehler,
+ *   bleibt sie im Kasten.
+ * - fast (kleiner Tippfehler): Bei Deutsch → Fremdsprache zählt in der Vokabelarbeit die Rechtschreibung –
+ *   die Vokabel steigt dann nicht auf, sondern kommt morgen wieder. Bei Fremdsprache → Deutsch zählt „fast“ wie richtig.
+ * - falsch: nur einen Kasten zurück (aus den Langzeit-Kästen zurück auf Kasten 5), heute noch einmal üben.
+ * grenze: spätester Tag für die nächste Wiederholung (Tag vor einem Vokabeltest) oder null.
  */
-export async function bewerte(profilId, vokabelId, richtung, ergebnis, { modus = 'abfrage', antwort = '', zaehlen = true } = {}) {
-  const key = lsKey(profilId, vokabelId, richtung);
-  const ls = (await db.get('lernstand', key)) || { key, profilId, vokabelId, richtung, box: 0, richtig: 0, falsch: 0, serieRichtig: 0, erstmalsAm: heute() };
+export function naechsterStand(alt, ergebnis, richtung, grenze = null) {
+  const ls = { ...alt };
+  const h = heute();
+  // Aufsteigen nur, wenn die Vokabel dran war. Wer dieselbe Unit am selben Tag mehrmals übt, schiebt sie sonst
+  // in einem Tag bis in den 5-Monats-Kasten. Freies Üben hilft trotzdem – und ein Fehler zählt immer.
+  const dran = !alt.faelligAm || alt.faelligAm <= h || alt.box === 0;
   if (ergebnis === 'fast' && richtung === 'df') {
     ls.box = Math.max(1, ls.box);
     ls.richtig++; ls.serieRichtig = 0;
-    ls.faelligAm = plusTage(heute(), 1);
+    const morgen = plusTage(h, 1);
+    ls.faelligAm = dran || !alt.faelligAm || morgen < alt.faelligAm ? morgen : alt.faelligAm;
+    ls.nachlernen = false;
   } else if (ergebnis !== 'falsch') {
-    ls.box = Math.min(5, ls.box + 1);
     ls.richtig++; ls.serieRichtig++;
-    ls.faelligAm = plusTage(heute(), INTERVALLE[ls.box]);
+    if (dran) {
+      if (!ls.nachlernen) ls.box = Math.min(MAX_KASTEN, ls.box + 1);
+      ls.faelligAm = naechsterTag(ls.box, ls, grenze);
+      ls.nachlernen = false;
+    }
   } else {
-    ls.box = 1; ls.falsch++; ls.serieRichtig = 0;
+    ls.box = ls.box >= LANGZEIT_AB ? 5 : Math.max(1, ls.box - 1);
+    ls.falsch++; ls.serieRichtig = 0;
     ls.faelligAm = heute();          // heute noch einmal
+    ls.nachlernen = true;
   }
+  return ls;
+}
+
+export async function bewerte(profilId, vokabelId, richtung, ergebnis, { modus = 'abfrage', antwort = '', zaehlen = true } = {}) {
+  const key = lsKey(profilId, vokabelId, richtung);
+  const alt = (await db.get('lernstand', key)) || { key, profilId, vokabelId, richtung, box: 0, richtig: 0, falsch: 0, serieRichtig: 0, erstmalsAm: heute() };
+  const grenze = ergebnis === 'falsch' ? null : await terminGrenze(profilId, vokabelId).catch(() => null);
+  const ls = naechsterStand(alt, ergebnis, richtung, grenze);
   const korrekt = ergebnis !== 'falsch';
   ls.zuletzt = new Date().toISOString();
   await db.batch([
     { store: 'lernstand', op: 'put', value: ls },
-    { store: 'ereignisse', op: 'put', value: { id: uid('e'), profilId, zeitpunkt: ls.zuletzt, modus, vokabelId, richtung, korrekt, ergebnis, antwort } }
+    { store: 'ereignisse', op: 'put', value: { id: uid('e'), profilId, zeitpunkt: ls.zuletzt, modus, vokabelId, richtung, korrekt, ergebnis, antwort, boxVorher: alt.box } }
   ]);
   return zaehlen ? nachAntwort(profilId, ergebnis, modus) : { punkte: 0, neueAbzeichen: [] };
 }
@@ -246,12 +305,13 @@ export async function faelligePaare(profil, { unitIds = null, richtungOverride =
 export async function kastenStatistik(profilId, unitIds = null) {
   const ids = unitIds ? await vokabelIdsFuerUnits(unitIds) : await db.keys('vokabeln');
   const map = await lernstandMap(profilId);
-  const zaehl = [0, 0, 0, 0, 0, 0];
+  // Spalten: neu, Kasten 1–5, Langzeit (6–8 zusammen)
+  const zaehl = [0, 0, 0, 0, 0, 0, 0];
   for (const id of ids) {
     const ls = holeLs(map, profilId, id, 'fd');
-    zaehl[ls ? ls.box : 0]++;
+    zaehl[Math.min(ls ? ls.box : 0, LANGZEIT_AB)]++;
   }
-  return { zaehl, gesamt: ids.length, sicher: zaehl[4] + zaehl[5] };
+  return { zaehl, gesamt: ids.length, sicher: zaehl.slice(SICHER_AB).reduce((a, b) => a + b, 0), langzeit: zaehl[LANGZEIT_AB] };
 }
 
 // ---------- Antwortprotokoll aufräumen ----------

@@ -45,12 +45,22 @@ export async function lernenView({ query }, ctx) {
 
   const gruppen = new Map();
   erlaubt.forEach((u) => { const k = u.lehrwerkId; if (!gruppen.has(k)) gruppen.set(k, []); gruppen.get(k).push(u); });
+  const A = await import('./analyse.js');
+  const probleme = await A.problemwoerter(ctx.profil).catch(() => []);
   const html = `
     ${offen ? fortsetzenKarte(offen) : ''}
     <div class="card" style="text-align:center">
       <button class="btn block" id="h-faellig" style="min-height:72px;font-size:20px">🔁 Fällige wiederholen</button>
       <p class="muted small" id="h-info" style="margin-bottom:0"></p>
     </div>
+    ${probleme.length ? `<div class="card">
+      <h2 data-h="3" style="margin-top:0">💪 Deine Problemwörter (${probleme.length})</h2>
+      <p class="small muted" style="margin-top:0">Diese Wörter waren in letzter Zeit öfter falsch. Wenn sie dreimal hintereinander sitzen, verschwinden sie von der Liste.</p>
+      <ul class="list problem-liste">${probleme.slice(0, 5).map((p) => `<li class="list-item"><span class="grow"><span class="vok-wort">${esc(p.v.wort)}</span><br><span class="vok-de">${esc(p.v.bedeutungen.join('; '))}</span></span>
+        <span class="badge ${p.art === 'verwechslung' ? 'warn' : ''} fehler-art">${esc(A.ART_TEXT[p.art](p))}</span></li>`).join('')}</ul>
+      ${probleme.length > 5 ? `<p class="small muted">… und ${probleme.length - 5} weitere</p>` : ''}
+      <button class="btn block" id="h-problem">💪 Problemwörter üben</button>
+    </div>` : ''}
     <h2 data-h="3">Welche Units?</h2>
     ${[...gruppen].map(([lwId, us]) => `
       <div class="card" style="padding:6px 14px">
@@ -101,6 +111,11 @@ export async function lernenView({ query }, ctx) {
       $('#h-richtung', root).onchange = (e) => { H.richtung = e.target.value; aktualisiere(); };
       $('#h-anzahl', root).onchange = (e) => { H.anzahl = +e.target.value; };
       $('#h-faellig', root).onclick = () => starte({ modus: 'faellig' }, ctx);
+      const hp = $('#h-problem', root);
+      if (hp) hp.onclick = async () => {
+        const r = await starteSitzung({ ...A.problemSitzung(probleme), unitIds: await L.profilUnitIds(ctx.profil), zurueck: 'lernen' }, ctx.profil);
+        if (r.leer) toast(r.leer); else ctx.go('uebung');
+      };
       $$('.tile[data-modus]', root).forEach((t) => t.onclick = () => starte({ modus: t.dataset.modus }, ctx));
       bindFortsetzen(root, ctx);
       $('#h-auto', root).onclick = () => { if (H.auswahl.size) ctx.go(`hoerquiz?units=${[...H.auswahl].join(',')}&richtung=${H.richtung || ''}&anzahl=${H.anzahl}`); };
@@ -159,7 +174,7 @@ export function bindFortsetzen(root, ctx) {
 
 /**
  * cfg: { modus, unitIds, anzahl, richtung, zurueck, vokabelIds?, titel?, terminRef? }
- * modus: faellig | karten | abfrage | mc | neu | satzbau | frei | formen | test | schwach
+ * modus: faellig | karten | abfrage | mc | neu | satzbau | frei | formen | test | schwach | abend | problem
  */
 export async function starteSitzung(cfg, profil) {
   const { fachVonUnit } = await unitKontext();
@@ -191,6 +206,16 @@ export async function starteSitzung(cfg, profil) {
       const typ = { karten: 'karte', abfrage: 'tippen', mc: 'mc', schwach: 'tippen' }[cfg.modus];
       items = begrenze(L.mische(auswahl)).map((v) => ({ typ, v, richtung: zufallR() }));
       titel ||= { karten: 'Lernkarten', abfrage: 'Abfrage', mc: 'Auswahl', schwach: 'Schwache Vokabeln' }[cfg.modus];
+      break;
+    }
+    case 'abend': case 'problem': {
+      // Abendrunde: Wörter von heute kurz wiederholen. Problemwörter: gezielt die Wörter mit vielen Fehlern.
+      // Beides zählt wie freies Üben – aufsteigen können nur fällige Vokabeln (siehe L.naechsterStand).
+      const reihenfolge = cfg.vokabelIds || [];
+      const sortiert = cfg.modus === 'problem' ? reihenfolge.map((id) => auswahl.find((v) => v.id === id)).filter(Boolean) : L.mische(auswahl);
+      items = begrenze(sortiert, anz || (cfg.modus === 'abend' ? 12 : 15)).map((v, i) => ({ typ: i % 2 ? 'mc' : 'tippen', v, richtung: cfg.richtungen?.[v.id] || zufallR() }));
+      if (cfg.modus === 'problem') items = L.mische(items);
+      titel ||= cfg.modus === 'abend' ? 'Abendrunde 🌙' : 'Problemwörter 💪';
       break;
     }
     case 'neu': {

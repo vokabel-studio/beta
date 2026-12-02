@@ -537,3 +537,22 @@ details.anbieter[open] > summary::after { transform: rotate(90deg); }
 .info-tabelle { border-collapse: collapse; width: 100%; font-size: 15px; }
 .info-tabelle th, .info-tabelle td { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .info-tabelle th { color: var(--muted); font-weight: 600; }
+
+/* 2.15: Erinnerungen, Abendrunde, Problemwörter, Wochenbericht */
+.tage-wahl { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tage-wahl legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.tag-chip { position: relative; margin: 0; }
+.tag-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tag-chip span { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; border-radius: 24px; border: 2px solid var(--line); background: var(--card); font-weight: 700; cursor: pointer; }
+.tag-chip input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.tag-chip input:focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
+.btn-spalte { display: flex; flex-direction: column; gap: 8px; }
+.card.abend { border: 2px solid var(--primary); background: var(--primary-soft); }
+.problem-liste .list-item { align-items: flex-start; }
+.problem-liste .fehler-art { white-space: nowrap; }
+.bericht-zahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 10px 0; }
+.bericht-zahlen > div { background: var(--bg); border-radius: 12px; padding: 10px; text-align: center; }
+.bericht-zahlen b { display: block; font-size: 1.5em; }
+input[type=time] { width: 100%; font: inherit; font-size: 18px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); min-height: 52px; }
+[data-style="pop"] input[type=time] { border-radius: 18px; }
+.switch input { flex-shrink: 0; }

@@ -11,6 +11,7 @@ import { hoerquizView } from './hoerquiz.js';
 import { qrSendenView, qrEmpfangenView } from './abgleich-views.js';
 import { datenschutzView } from './datenschutz-views.js';
 import { gutscheineView } from './gutschein-views.js';
+import { erinnerungView } from './erinnerung.js';
 import { BETA, LS_PREFIX } from './config.js';
 import { setzeDesign, setzeTextgroesse } from './design.js';
 import { setzeStyle, style } from './styles.js';
@@ -49,7 +50,8 @@ const ROUTES = [
   ['qr-senden', qrSendenView],
   ['qr-empfangen', qrEmpfangenView],
   ['datenschutz', datenschutzView],
-  ['gutscheine', gutscheineView]
+  ['gutscheine', gutscheineView],
+  ['erinnerung', erinnerungView]
 ];
 
 function match(path) {

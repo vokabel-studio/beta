@@ -92,6 +92,8 @@ test('Lernlogik: Tippfehler, Tagesziel, Fächer des Profils', async ({ page }) =
     await m.L.bewerte(prof.id, v.id, 'df', 'richtig');
     await m.L.bewerte(prof.id, v.id, 'df', 'fast');
     await m.L.bewerte(prof.id, v.id, 'fd', 'richtig');
+    // aufsteigen nur, wenn die Vokabel dran ist: Fälligkeit auf heute setzen (wie am nächsten Tag)
+    const f1 = await m.db.get('lernstand', `${prof.id}|${v.id}|fd`); f1.faelligAm = m.L.heute(); await m.db.put('lernstand', f1);
     await m.L.bewerte(prof.id, v.id, 'fd', 'fast');
     const df = await m.db.get('lernstand', `${prof.id}|${v.id}|df`);
     const fd = await m.db.get('lernstand', `${prof.id}|${v.id}|fd`);

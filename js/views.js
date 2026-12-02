@@ -208,6 +208,9 @@ export async function homeView(_p, ctx) {
   const cloud = await db.getMeta('cloud');
   const [fz, termin, bel] = await Promise.all([nVok ? L.faelligZahlen(ctx.profil) : { faellig: 0, neu: 0, neuHeute: 0 }, naechsterTermin(ctx.profil.id), hole(ctx.profil.id)]);
   const offen = LV.offeneSitzung(ctx.profil.id);
+  const ER = await import('./erinnerung.js');
+  const abend = nVok ? await ER.abendrunde(ctx.profil).catch(() => null) : null;
+  ER.symbolZahl(fz.faellig);
   const GM = await import('./gutscheine.js');
   const neueGs = await GM.pruefe(ctx.profil.id).catch(() => []);   // z. B. gerade von den Eltern angelegt und schon erreicht
   const gutscheine = await GM.offene(ctx.profil.id);
@@ -237,6 +240,7 @@ export async function homeView(_p, ctx) {
       ${heuteInfo.termin ? `<p class="small" style="margin:6px 0">📝 <a href="#/termin/${esc(heuteInfo.termin.id)}">${esc(heuteInfo.termin.titel)}</a> ${heuteInfo.terminText}</p>` : ''}
       <a class="btn block" href="${heuteInfo.termin && heuteInfo.terminOffen ? '#/termin/' + esc(heuteInfo.termin.id) : heuteInfo.faellig || heuteInfo.neuHeute ? '#/plan' : '#/lernen'}">${heuteInfo.termin && heuteInfo.terminOffen ? '📅 Heutige Aufgaben' : (heuteInfo.faellig || heuteInfo.neuHeute ? '🔁 Jetzt lernen' : E('lernen') + ' Lernen')}</a>
     </div>` : ''}
+    ${abend ? ER.abendKarte(abend) : ''}
     <nav aria-label="Hauptbereiche"><div class="grid">
       ${tile('#/lernen', E('lernen'), 'Lernen', 'Karten, Abfrage, Satzbau, Test, Hör-Quiz')}
       ${tile('#/plan', E('plan'), 'Lernplan', 'Fälliges & Vokabeltest-Termine')}
@@ -268,7 +272,16 @@ export async function homeView(_p, ctx) {
     </ul></nav>
     ${isIOS() && !isStandalone() ? `<div class="msg info small">📱 Tipp: In Safari auf <strong>Teilen ⬆︎ › Zum Home-Bildschirm</strong> tippen. Dann startet Vokabel-Studio wie eine App.<br>
       Achtung: Safari und die Home-Bildschirm-App speichern getrennt. Lege die App am besten <strong>vor</strong> dem ersten Einlesen auf den Home-Bildschirm.</div>` : ''}`;
-  return { title: 'Vokabel-Studio', logo: true, html, bind(root) { bindUmzug(root); LV.bindFortsetzen(root, ctx); GM.feiere(neueGs); } };
+  return { title: 'Vokabel-Studio', logo: true, html, bind(root) {
+      bindUmzug(root); LV.bindFortsetzen(root, ctx); GM.feiere(neueGs);
+      const ab = $('#abendrunde', root);
+      if (ab) ab.onclick = async () => {
+        const r = await LV.starteSitzung({ modus: 'abend', unitIds: await L.profilUnitIds(ctx.profil), vokabelIds: abend.vokabelIds, zurueck: 'home' }, ctx.profil);
+        if (r.leer) { toast(r.leer); return; }
+        ER.abendrundeGestartet(ctx.profil.id);
+        ctx.go('uebung');
+      };
+    } };
 }
 
 // ---------- Bibliothek ----------
@@ -1013,6 +1026,10 @@ export async function einstellungenView(_p, ctx) {
       <label for="st-ziel">Neue Vokabeln pro Tag</label>
       <select id="st-ziel">${[5, 10, 15, 20, 30].map((n) => `<option ${n === (e.tagesziel || 20) ? 'selected' : ''}>${n}</option>`).join('')}</select>
     </div>
+    <a class="card list-item" href="#/erinnerung">
+      <span class="mehr-icon" aria-hidden="true">⏰</span>
+      <span class="grow"><span class="vok-wort">Erinnerungen</span><br><span class="vok-de">Lernzeit, Abendrunde und Tests in den Kalender eintragen</span></span>
+      <span class="chev" aria-hidden="true">›</span></a>
     <div class="card">
       <h2 data-h="3" style="margin-top:0">🔊 Vorlesen testen</h2>
       <div class="btn-row">

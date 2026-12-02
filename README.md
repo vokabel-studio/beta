@@ -33,6 +33,7 @@ Wichtig: Safari und die Home-Bildschirm-App haben getrennte Speicher. Am besten 
 | + | Geräte abgleichen: Handy zu Handy per QR-Code (offline), automatisch über OneDrive; Zusammenführen statt Überschreiben, Gelöscht-Liste. Google Drive, Dropbox, WebDAV geplant | ✅ (Beta) |
 | + | Bedienung überarbeitet (Startseite, „Sichern & Abgleichen“), Textgröße einstellbar, Barrierefreiheit nach WCAG 2.2 AA (automatisch geprüft für alle Styles, hell und dunkel) | ✅ (Beta) |
 | + | Datenschutz & Sicherheit: Elterninformation in der App, Content-Security-Policy (App spricht nur mit KI-Anbietern und Microsoft) | ✅ (Beta) |
+| + | Wiederholungsplan mit Langzeit-Kästen (bis 5 Monate, schwierige Wörter früher, Fehler nur einen Kasten zurück, Vokabeltest als Anker), Erinnerungen über den eigenen Kalender (.ics / Google Kalender), Abendrunde vor dem Schlafen, Zahl am App-Symbol, Problemwörter mit Fehlerart (Verwechslung/Rechtschreibung), Wochenbericht für Eltern zum Teilen | ✅ (Beta) |
 
 **Bekannte Einschränkung iPhone/iPad:** Die Spracheingabe der App liefert unter iOS nur beim ersten Versuch nach dem App-Start Ton (Gerätetests Nov. 2026). Auf iOS wird deshalb das Tastatur-Diktat empfohlen; der App-Mikrofonknopf ist dort ausgeblendet.
 

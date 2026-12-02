@@ -10,6 +10,13 @@ import { E } from './styles.js';
 
 // ================= Lernplan =================
 
+/** Balken je Kasten: neu, 1–5, Langzeit */
+export function kastenHtml(stat) {
+  const namen = ['neu', '1', '2', '3', '4', '5', '∞'];
+  const titel = ['noch nie geübt', 'Kasten 1', 'Kasten 2', 'Kasten 3', 'Kasten 4', 'Kasten 5', 'Langzeit (kommt erst nach Wochen oder Monaten wieder)'];
+  return `<div class="kasten">${stat.zaehl.map((n, i) => `<div title="${titel[i]}"><span style="height:${stat.gesamt ? Math.max(4, n / stat.gesamt * 60) : 4}px"></span><small>${namen[i]}</small><b>${n}</b></div>`).join('')}</div>`;
+}
+
 export function erzeugePlan(datumTermin, neueIds) {
   const h = L.heute();
   const tage = [];
@@ -61,8 +68,10 @@ export async function planView(_p, ctx) {
     <h2 data-h="3">Vokabeltests</h2>
     ${kommend.length ? kommend.map((t) => terminZeile(t)).join('') : '<div class="card muted">Noch kein Termin eingetragen.</div>'}
     <a class="btn block" href="#/termin-neu">➕ Termin für Vokabeltest eintragen</a>
+    <a class="btn secondary block" href="#/erinnerung" style="margin-top:10px">⏰ Lernzeit & Tests in den Kalender</a>
     ${vergangen.length ? `<details class="card"><summary>Vergangene Termine (${vergangen.length})</summary>${vergangen.reverse().map((t) => terminZeile(t)).join('')}</details>` : ''}
-    <div class="msg info small" style="margin-top:20px"><strong>So funktioniert der Wiederholungsplan:</strong> Jede Vokabel wandert bei einer richtigen Antwort einen Kasten weiter (Kasten 1 → 5) und kommt dann erst nach 1, 2, 4, 8 bzw. 16 Tagen wieder. Bei einer falschen Antwort geht sie zurück in Kasten 1.</div>`;
+    <div class="msg info small" style="margin-top:20px"><strong>So funktioniert der Wiederholungsplan:</strong> Jede Vokabel wandert bei einer richtigen Antwort einen Kasten weiter und kommt dann erst nach 1, 2, 4, 8 bzw. 16 Tagen wieder. Sitzt sie danach immer noch, kommt sie in die <strong>Langzeit-Kästen (∞)</strong>: nach 5 Wochen, 2½ und 5 Monaten.
+      Bei einer falschen Antwort geht sie nur <strong>einen Kasten zurück</strong> und wird gleich noch einmal geübt. Wörter, die oft falsch sind, kommen etwas früher wieder. Steht ein Vokabeltest an, kommt jede Vokabel daraus spätestens am Tag davor noch einmal dran.</div>`;
   return {
     title: 'Lernplan', back: 'home', html,
     bind(root) {
@@ -139,8 +148,8 @@ export async function terminView({ id }, ctx) {
     <div class="card">
       <h2 style="margin-top:0">${esc(t.titel)}</h2>
       <p>${esc(L.datumLang(t.datum))} · <strong>${d > 1 ? `noch ${d} Tage` : d === 1 ? 'morgen!' : d === 0 ? 'heute!' : 'vorbei'}</strong><br><span class="muted">${esc(namen.join(', '))}</span></p>
-      <div class="kasten">${stat.zaehl.map((n, i) => `<div><span style="height:${stat.gesamt ? Math.max(4, n / stat.gesamt * 60) : 4}px"></span><small>${i ? i : 'neu'}</small><b>${n}</b></div>`).join('')}</div>
-      <p class="small muted">${stat.sicher} von ${stat.gesamt} Vokabeln sicher (Kasten 4–5)</p>
+      ${kastenHtml(stat)}
+      <p class="small muted">${stat.sicher} von ${stat.gesamt} Vokabeln sicher (ab Kasten 4)</p>
     </div>
     ${t.plan.map((tag) => {
       const istHeute = tag.datum === h, vorbei = tag.datum < h;
@@ -261,6 +270,17 @@ async function hash(pin, salt) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Ermutigende Einordnung der Woche (ohne Druck) */
+function lobText(wb) {
+  const t = wb.lerntage >= 5 ? `Stark: an ${wb.lerntage} Tagen gelernt – Regelmäßigkeit ist das Wichtigste.`
+    : wb.lerntage >= 3 ? `Gut dabei: ${wb.lerntage} Lerntage. Kurze Runden an möglichst vielen Tagen bringen am meisten.`
+      : wb.lerntage >= 1 ? `${plural(wb.lerntage, 'Lerntag', 'Lerntage')} diese Woche. Eine feste Lernzeit mit Erinnerung im Kalender kann helfen (Einstellungen › Erinnerungen).`
+        : 'Diese Woche wurde noch nicht gelernt.';
+  const w = wb.behaltenProzent === null ? '' : wb.behaltenProzent >= 80 ? ' Die Wiederholungen sitzen sehr gut.'
+    : wb.behaltenProzent >= 60 ? ' Die meisten Wiederholungen sitzen.' : ' Viele Wiederholungen saßen noch nicht – lieber öfter kurz üben als selten lange.';
+  return esc(t + w);
+}
+
 export async function elternView(_p, ctx) {
   const pinRec = await db.getMeta('elternPin');
   if (!elternOffen) {
@@ -305,6 +325,8 @@ export async function elternView(_p, ctx) {
 
   const profile = await db.all('profile');
   const tage = [...Array(7)].map((_, i) => L.plusTage(L.heute(), i - 6));
+  const A = await import('./analyse.js');
+  const berichte = new Map();
   const karten = await Promise.all(profile.map(async (p) => {
     const [b, stat, ev, tests, termine] = await Promise.all([
       holeBelohnung(p.id), L.profilUnitIds(p).then((ids) => L.kastenStatistik(p.id, ids)), db.byIndex('ereignisse', 'profilId', p.id),
@@ -318,24 +340,30 @@ export async function elternView(_p, ctx) {
     const letzte = ev.reduce((m, e) => (e.zeitpunkt > m ? e.zeitpunkt : m), ar.letzte || '');
     const anzahl = ev.length + ar.antworten;
     const quote = anzahl ? Math.round((ev.filter((e) => e.korrekt).length + ar.richtig) / anzahl * 100) : 0;
-    const falschZaehl = new Map(Object.entries(ar.falschJeVokabel || {}));
-    ev.filter((e) => !e.korrekt && e.vokabelId).forEach((e) => falschZaehl.set(e.vokabelId, (falschZaehl.get(e.vokabelId) || 0) + 1));
-    const schwerIds = [...falschZaehl].sort((a, c) => c[1] - a[1]).slice(0, 5);
-    const schwer = (await Promise.all(schwerIds.map(([id, n]) => db.get('vokabeln', id).then((v) => v && { v, n })))).filter(Boolean);
+    const wb = await A.wochenbericht(p);
+    berichte.set(p.id, A.berichtText(p, wb));
     const kommend = termine.filter((t) => t.datum >= L.heute()).sort((a, c) => a.datum.localeCompare(c.datum));
     tests.sort((a, c) => c.zeitpunkt.localeCompare(a.zeitpunkt));
     return `<div class="card">
       <h2 data-h="3" style="margin-top:0">${avatarHtml(p.avatar, 22)} ${esc(p.name)}</h2>
       <p class="small">Zuletzt aktiv: <strong>${letzte ? datum(letzte) : 'noch nie'}</strong> · Serie: <strong>${plural(serieJetzt(b), 'Tag', 'Tage')}</strong> (Rekord ${b.serie.rekord}) · ⭐ ${b.punkte}</p>
+      <h3 data-h="4" class="muted small">WOCHENBERICHT (LETZTE 7 TAGE)</h3>
+      <div class="bericht-zahlen">
+        <div><b>${wb.lerntage}/7</b><span class="small">Lerntage</span></div>
+        <div><b>${wb.neu}</b><span class="small">neue Vokabeln</span></div>
+        <div><b>${wb.behaltenProzent === null ? '–' : wb.behaltenProzent + ' %'}</b><span class="small">Wiederholungen saßen${wb.wiederholungen ? ` (${wb.wiederholungen})` : ''}</span></div>
+      </div>
+      <p class="small">${lobText(wb)}</p>
+      ${wb.probleme.length ? `<p class="small" style="margin-bottom:4px"><strong>Noch üben:</strong></p><ul class="small problem-liste">${wb.probleme.map((x) => `<li>${esc(x.v.wort)} – ${esc(x.v.bedeutungen[0])} <span class="muted">(${esc(A.ART_TEXT[x.art](x))})</span></li>`).join('')}</ul>` : ''}
+      <button class="btn soft" data-bericht="${esc(p.id)}">📤 Wochenbericht teilen</button>
       <h3 data-h="4" class="muted small">ANTWORTEN DER LETZTEN 7 TAGE</h3>
       <div class="woche">${tage.map((t) => `<div><span style="height:${Math.round(proTag.get(t) / max * 56) + 2}px"></span><small>${new Date(t + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short' })}</small><b>${proTag.get(t)}</b></div>`).join('')}</div>
       <p class="small">Trefferquote insgesamt: <strong>${quote} %</strong> bei ${anzahl} Antworten</p>
       <h3 data-h="4" class="muted small">LERNSTAND (${stat.gesamt} VOKABELN)</h3>
-      <div class="kasten">${stat.zaehl.map((n, i) => `<div><span style="height:${stat.gesamt ? Math.max(4, n / stat.gesamt * 60) : 4}px"></span><small>${i ? 'K' + i : 'neu'}</small><b>${n}</b></div>`).join('')}</div>
-      <p class="small muted">${stat.sicher} sicher (Kasten 4–5), ${stat.zaehl[0]} noch nie geübt</p>
+      ${kastenHtml(stat)}
+      <p class="small muted">${stat.sicher} sicher (ab Kasten 4, davon ${stat.langzeit} im Langzeit-Kasten ∞), ${stat.zaehl[0]} noch nie geübt</p>
       ${tests.length ? `<h3 data-h="4" class="muted small">TESTS</h3><ul class="small">${tests.slice(0, 5).map((t) => `<li>${datum(t.zeitpunkt)}: <strong>${t.prozent} %</strong> (${esc(t.einschaetzung)})</li>`).join('')}</ul>` : ''}
       ${kommend.length ? `<h3 data-h="4" class="muted small">ANSTEHEND</h3><ul class="small">${kommend.map((t) => `<li>${esc(t.titel)} am ${esc(L.datumLang(t.datum))}</li>`).join('')}</ul>` : ''}
-      ${schwer.length ? `<h3 data-h="4" class="muted small">SCHWIERIGSTE WÖRTER</h3><ul class="small">${schwer.map((s) => `<li>${esc(s.v.wort)} – ${esc(s.v.bedeutungen[0])} (${s.n}× falsch)</li>`).join('')}</ul>` : ''}
     </div>`;
   }));
   const G = await import('./gutscheine.js');
@@ -376,7 +404,8 @@ export async function elternView(_p, ctx) {
       </div>
     </div>`;
   };
-  const html = `${karten.join('') || '<div class="card muted">Noch keine Profile.</div>'}
+  const html = `${karten.length ? '<p class="msg info small">💡 Tipp aus der Forschung: Am meisten hilft es, wenn Sie Ihr Kind ermutigen, Regelmäßigkeit loben und es selbst entscheiden lassen, wann und wie es übt. Druck und Kontrolle verbessern die Leistungen nicht.</p>' : ''}
+  ${karten.join('') || '<div class="card muted">Noch keine Profile.</div>'}
     ${profile.length ? gsKarte : ''}
     <div class="card" id="ki-karte">
       <h2 data-h="3" style="margin-top:0">🤖 KI-Anbindung <span class="badge">optional</span></h2>
@@ -395,6 +424,12 @@ export async function elternView(_p, ctx) {
     title: 'Eltern-Ansicht', back: 'home', html,
     bind(root) {
       $('#el-zu', root).onclick = () => { elternOffen = false; ctx.go('home'); };
+      $$('[data-bericht]', root).forEach((b) => b.onclick = async () => {
+        const text = berichte.get(b.dataset.bericht);
+        if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+        const { copyText } = await import('./util.js');
+        await copyText(text); toast('Bericht kopiert – jetzt z. B. in WhatsApp einfügen.');
+      });
       // ----- Gutscheine -----
       $$('[data-gs-ein]', root).forEach((b) => b.onclick = async () => { const [pid, fid] = b.dataset.gsEin.split('|'); await G.einloesen(pid, fid); toast('Als eingelöst markiert ✓'); ctx.rerender(); });
       $$('[data-gs-weg]', root).forEach((b) => b.onclick = async () => {

@@ -12,7 +12,7 @@ export const ABZEICHEN = [
   { id: 'serie_3', icon: '📆', name: '3 Tage am Stück', text: 'An 3 Tagen hintereinander gelernt.' },
   { id: 'serie_7', icon: '🗓️', name: 'Eine Woche', text: 'An 7 Tagen hintereinander gelernt.' },
   { id: 'serie_30', icon: '🏅', name: 'Ein Monat', text: 'An 30 Tagen hintereinander gelernt.' },
-  { id: 'sicher_50', icon: '🧠', name: 'Wortschatz-Profi', text: '50 Vokabeln sicher (Kasten 4 oder 5).' },
+  { id: 'sicher_50', icon: '🧠', name: 'Wortschatz-Profi', text: '50 Vokabeln sicher (ab Kasten 4).' },
   { id: 'test_bestanden', icon: '✅', name: 'Bestanden', text: 'Einen Abschlusstest mit mindestens 75 % geschafft.' },
   { id: 'test_perfekt', icon: '🏆', name: 'Perfekt', text: 'Einen Abschlusstest mit 100 % geschafft.' },
   { id: 'satzbauer', icon: '🧱', name: 'Satzbauer', text: '10 Sätze richtig gebaut.' },

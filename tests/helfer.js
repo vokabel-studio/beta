@@ -31,7 +31,7 @@ export async function geh(page, pfad) {
 export async function app(page, fn, arg) {
   const ausdruck = `(async () => {
     const lade = (n) => import(new URL('js/' + n + '.js', document.baseURI).href);
-    const m = { db: await lade('db'), L: await lade('lernen'), B: await lade('belohnung'), backup: await lade('backup'), G: await lade('gutscheine') };
+    const m = { db: await lade('db'), L: await lade('lernen'), B: await lade('belohnung'), backup: await lade('backup'), G: await lade('gutscheine'), E: await lade('erinnerung'), A: await lade('analyse') };
     return (${fn.toString()})(m, ${arg === undefined ? 'undefined' : JSON.stringify(arg)});
   })()`;
   return page.evaluate(ausdruck);
